@@ -56,18 +56,9 @@ async def chat_completions(body: ChatCompletionsRequest):
     request = Request(prompt_tokens=prompt,
     max_tokens=body.max_tokens or 512,
     prefix_tokens=system_prefix(message, prompt))
-    await request_queue.put(request)
 
-    pieces = []
-    while True:
-        item  = await request.out_queue.get()
-        if item['type'] == 'done':
-            completion_token = item["generation_tokens"]
-            finish_reason = item['finish_reason']
-            break
-        pieces.append(item["text"])
-    text = "".join(pieces)
-
+    # Streaming: one request, tokens forwarded as the engine produces them.
+    # (Before, the full completion ran first, then a second request ran for the stream.)
     if body.stream:
 
         async def event_generator():
@@ -86,11 +77,6 @@ async def chat_completions(body: ChatCompletionsRequest):
 
             yield chunk(delta={"role": "assistant"}, finish_reason=None)
 
-            messages = [m.model_dump() for m in body.messages]
-            prompt_tokens = tokenizer.apply_chat_template(messages, add_generation_prompt=True)
-            request = Request(prompt_tokens=prompt_tokens, max_tokens=max_tokens)
-
-        
             await request_queue.put(request)
             while True:
                 item = await request.out_queue.get()
@@ -100,6 +86,18 @@ async def chat_completions(body: ChatCompletionsRequest):
                     break
                 yield chunk(delta={"content": item["text"]}, finish_reason=None)
         return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+    await request_queue.put(request)
+
+    pieces = []
+    while True:
+        item  = await request.out_queue.get()
+        if item['type'] == 'done':
+            completion_token = item["generation_tokens"]
+            finish_reason = item['finish_reason']
+            break
+        pieces.append(item["text"])
+    text = "".join(pieces)
 
 
     return ChatCompletionsResponse(
