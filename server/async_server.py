@@ -1,5 +1,4 @@
 import asyncio
-import sqlite3
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -7,14 +6,11 @@ import json
 from contextlib import asynccontextmanager
 from server.openai_api import api_router
 from server.engine import engine_loop, tokenizer, Request, request_queue
-from triage.db import DB_PATH, init_db
-from server.jobs_api import job_api
 
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db(DB_PATH)
     task = asyncio.create_task(engine_loop())
     yield
     task.cancel()
@@ -24,7 +20,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title='Qwen Inference Server', lifespan=lifespan)
 app.include_router(api_router)
-app.include_router(job_api)
 
 
 class PromptRequest(BaseModel):
